@@ -15,7 +15,8 @@ import std.stdio : stderr;
 import std.string;
 import std.typecons;
 
-import c.fuse.fuse;
+import oxfuse.cfuse;
+import oxfuse.fuse_file_info : fuse_file_info;
 
 import ae.net.http.common;
 import ae.sys.data;
@@ -27,7 +28,7 @@ import ae.utils.funopt;
 import ae.utils.main;
 import ae.utils.xml.lite;
 
-pragma(lib, "fuse");
+pragma(lib, "fuse3");
 
 struct FileEntry
 {
@@ -70,7 +71,7 @@ int fuseWrap(scope void delegate() dg) nothrow
 
 extern(C) nothrow
 {
-	int fs_getattr(const char* c_path, stat_t* s)
+	int fs_getattr(const char* c_path, stat_t* s, fuse_file_info* fi)
 	{
 		return fuseWrap({
 			// Is it a file?
@@ -97,7 +98,7 @@ extern(C) nothrow
 		});
 	}
 
-	int fs_read(const char* c_path, char* buf_ptr, size_t size, off_t offset, fuse_file_info* fi)
+	int fs_read(const char* c_path, ubyte* buf_ptr, size_t size, off_t offset, fuse_file_info* fi)
 	{
 		return fuseWrap({
 			auto path = c_path.fromStringz;
@@ -113,13 +114,13 @@ extern(C) nothrow
 			enforce(res.headers.get("Content-Range", null) == format("bytes %d-%d/%d", firstByte, lastByte, entry.size),
 				"Invalid range response: %s".format(res.headers.get("Content-Range", "(none)")));
 			auto numBytes = min(size, res.data.bytes.length);
-			res.data.bytes[0 .. numBytes].copyTo(buf_ptr[0 .. numBytes].asBytes);
+			res.data.bytes[0 .. numBytes].copyTo(buf_ptr[0 .. numBytes]);
 			return numBytes.to!int;
 		});
 	}
 
 	int fs_readdir(const char* c_path, void* buf, 
-		fuse_fill_dir_t filler, off_t /*offset*/, fuse_file_info* fi)
+		fuse_fill_dir_t filler, off_t /*offset*/, fuse_file_info* fi, ReadDirFlags /*flags*/)
 	{
 		return fuseWrap({
 			auto path = c_path.fromStringz;
@@ -132,10 +133,10 @@ extern(C) nothrow
 					if (auto parts = entryPath.findSplit("/"))
 						directories.add(parts[0]);
 					else
-						filler(buf, cast(char*)entryPath.toStringz, null, 0);
+						filler(buf, cast(char*)entryPath.toStringz, null, 0, FillDirFlags.FUSE_FILL_DIR_DEFAULTS);
 				}
 			foreach (dirPath; directories)
-				filler(buf, cast(char*)dirPath.toStringz, null, 0);
+				filler(buf, cast(char*)dirPath.toStringz, null, 0, FillDirFlags.FUSE_FILL_DIR_DEFAULTS);
 				
 		});
 	}
@@ -197,11 +198,10 @@ int webtorrent_fuse(
 	auto c_args = new char*[args.length];
 	foreach (i, arg; args)
 		c_args[i] = cast(char*)arg.toStringz;
-	auto f_args = FUSE_ARGS_INIT(cast(int)c_args.length, c_args.ptr);
 
 	stderr.writeln("Starting FUSE filesystem.");
 	scope(success) stderr.writeln("webtorrent-fuse exiting.");
-	return fuse_main(f_args.argc, f_args.argv, &fsops, null);
+	return fuse_main(cast(int)c_args.length, c_args.ptr, &fsops, null);
 }
 
 mixin main!(funopt!webtorrent_fuse);

@@ -13,6 +13,7 @@ Building
 
 - Install [a D compiler](https://dlang.org/download.html)
 - Install [Dub](https://github.com/dlang/dub), if it wasn't included with your D compiler
+- Install libfuse 3 (with development files) and `pkg-config`
 - Run `dub build -b release`
 
 
